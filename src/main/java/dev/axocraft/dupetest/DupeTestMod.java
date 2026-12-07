@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -98,7 +99,7 @@ public final class DupeTestMod implements ModInitializer {
         }
 
         // Remove first; this makes a second command/replay unable to claim the same record.
-        if (!RECORDS.remove(player.getUuid(), record)) {
+        if (!claimRecord(RECORDS, player.getUuid(), record)) {
             player.sendMessage(Text.literal("Bu kayıt zaten kullanılmış.").formatted(Formatting.RED), false);
             return 0;
         }
@@ -112,23 +113,48 @@ public final class DupeTestMod implements ModInitializer {
         return Command.SINGLE_SUCCESS;
     }
 
+    private static boolean claimRecord(Map<UUID, DeathRecord> records, UUID playerId, DeathRecord record) {
+        return records.remove(playerId, record);
+    }
+
     /**
-     * Safe anti-dupe smoke test: confirms a consumed record cannot be replayed.
-     * It never creates or grants additional items.
+     * Runs 1,000 replay attempts against an isolated test record.
+     * This does not touch or duplicate the player's real inventory.
      */
     private static int runReplayProtectionCheck(ServerPlayerEntity player) {
-        DeathRecord record = RECORDS.get(player.getUuid());
-        if (record == null) {
-            player.sendMessage(Text.literal("Test için kullanılmamış bir ölüm kaydı gerekli.")
+        if (!RECORDS.containsKey(player.getUuid())) {
+            player.sendMessage(Text.literal("Önce bir ölüm kaydı oluştur; ardından /geri test yaz.")
                 .formatted(Formatting.YELLOW), false);
             return 0;
         }
-        boolean stillOwned = RECORDS.get(player.getUuid()) == record;
-        player.sendMessage(Text.literal(stillOwned
-            ? "Koruma kontrolü hazır: kayıt tek kullanımlı geri yükleme ile korunuyor."
-            : "Kayıt başka bir işlem tarafından tüketilmiş.").formatted(Formatting.AQUA), false);
-        player.sendMessage(Text.literal("Gerçek tekrar-ödeme denemesi /geri al tarafından reddedilir; test kopya üretmez.")
+
+        Map<UUID, DeathRecord> isolatedTest = new ConcurrentHashMap<>();
+        UUID testId = UUID.randomUUID();
+        DeathRecord testRecord = new DeathRecord(List.of(), System.currentTimeMillis());
+        isolatedTest.put(testId, testRecord);
+
+        AtomicInteger accepted = new AtomicInteger();
+        AtomicInteger rejected = new AtomicInteger();
+        for (int attempt = 0; attempt < 1000; attempt++) {
+            if (claimRecord(isolatedTest, testId, testRecord)) {
+                accepted.incrementAndGet();
+            } else {
+                rejected.incrementAndGet();
+            }
+        }
+
+        boolean passed = accepted.get() == 1 && rejected.get() == 999;
+        player.sendMessage(Text.literal("1.000 tekrar denemesi tamamlandı.")
+            .formatted(Formatting.AQUA), false);
+        player.sendMessage(Text.literal("İlk kabul: " + accepted.get()
+            + " | Reddedilen tekrar: " + rejected.get())
+            .formatted(passed ? Formatting.GREEN : Formatting.RED), false);
+        player.sendMessage(Text.literal(passed
+            ? "SONUÇ: BAŞARILI — aynı kayıt ikinci kez kullanılamıyor."
+            : "SONUÇ: BAŞARISIZ — tekrar kullanım korumasını kontrol et.")
+            .formatted(passed ? Formatting.GREEN : Formatting.RED), false);
+        player.sendMessage(Text.literal("Test izole kayıt kullandı; gerçek envanterine dokunmadı.")
             .formatted(Formatting.GRAY), false);
-        return Command.SINGLE_SUCCESS;
+        return passed ? Command.SINGLE_SUCCESS : 0;
     }
 }
