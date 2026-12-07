@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "dupetest",
+  "version": "${version}",
+  "name": "DupeTest",
+  "description": "A controlled death-inventory recovery test mod for Minecraft 1.21.1 Fabric.",
+  "authors": ["AxoCraft"],
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": ["dev.axocraft.dupetest.DupeTestMod"]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.5",
+    "minecraft": "1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
